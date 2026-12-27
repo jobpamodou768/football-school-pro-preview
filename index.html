@@ -106,11 +106,28 @@ async function refreshSession(){
   if(!session){signInView();return;}
   await loadMemberships();
 }
+function invitationAcceptanceCard(){
+  return '<div class="ops-card"><h3>Accept an academy invitation</h3><p class="ops-muted">Enter the one-time invitation token supplied privately by your academy owner. The signed-in email must match the invited email address.</p><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation token</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><button class="primary" type="submit">Accept invitation</button></form></div>';
+}
+function bindInvitationAcceptance(){
+  const form=document.getElementById("academyAcceptForm");
+  if(!form)return;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const button=form.querySelector("button[type=submit]");
+    const token=form.elements.token.value.trim();
+    button.disabled=true;button.textContent="Checking invitation…";
+    const {error}=await db.rpc("accept_academy_invitation",{p_token:token});
+    if(error){button.disabled=false;button.textContent="Accept invitation";note(error.message,true);return;}
+    form.reset();
+    await loadMemberships();
+  };
+}
 async function loadMemberships(){
   const {data,error}=await db.from("academy_memberships").select("academy_id,role,status").eq("user_id",session.user.id).eq("status","active");
   if(error){shell('<div class="ops-card"><h2>Access check unavailable</h2><p class="ops-danger">'+esc(error.message)+'</p><button class="primary" id="opsLogout">Sign out</button></div>');document.getElementById("opsLogout").onclick=()=>db.auth.signOut();return;}
   memberships=data||[];
-  if(!memberships.length){shell('<div class="ops-card"><h2>No active academy access</h2><p>Your account is signed in, but it has no active academy membership. Ask the academy administrator to issue the correct invitation.</p><button class="primary" id="opsLogout">Sign out</button></div>');document.getElementById("opsLogout").onclick=()=>db.auth.signOut();return;}
+  if(!memberships.length){shell('<div class="ops-card"><h2>Complete your academy access</h2><p class="ops-muted">Your account is signed in, but it has no active academy membership yet. Enter the one-time token supplied by your academy owner after your account email has been verified.</p><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation token</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><button class="primary" type="submit">Accept invitation</button></form><button class="chip" id="opsLogout" style="margin-top:12px">Sign out</button></div>');document.getElementById("opsLogout").onclick=()=>db.auth.signOut();bindInvitationAcceptance();return;}
   const academyIds=[...new Set(memberships.map(m=>m.academy_id))];
   const {data:academyRows}=await db.from("academies").select("id,name").in("id",academyIds);
   const academyNames=new Map((academyRows||[]).map(a=>[a.id,a.name]));
@@ -128,9 +145,31 @@ async function renderOperations(){
   const user=session.user;
   shell('<div class="ops-header"><div><h2>Secure operations</h2><div class="ops-muted">'+esc(user.email)+' · '+esc(roles().join(", "))+'</div></div><button class="chip" id="opsLogout">Sign out</button></div>'+
     academyPicker()+
+    (has("owner")?'<div class="ops-card"><h3>Issue a staff invitation</h3><p class="ops-muted">Owner-only. This creates a one-time academy token; it does not send an email. First invite the person to create a verified Supabase account from Authentication → Users, then share the token privately with the matching email address.</p><form id="academyInviteForm"><div class="ops-grid"><div class="ops-field"><label for="academyInviteEmail">Staff email address</label><input id="academyInviteEmail" name="email" type="email" maxlength="254" required></div><div class="ops-field"><label for="academyInviteRole">Academy role</label><select id="academyInviteRole" name="role"><option value="safeguarding">Safeguarding Officer</option><option value="finance">Finance Preparer</option></select></div></div><button class="primary" type="submit">Generate invitation token</button></form><div id="academyInviteResult" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>':'')+
+    invitationAcceptanceCard()+
     '<div class="ops-notice" id="opsNotice" hidden></div>'+
     '<div class="ops-tabs"><button data-opstab="safeguarding" class="'+(opsTab==="safeguarding"?"active":"")+'">Safeguarding cases</button><button data-opstab="finance" class="'+(opsTab==="finance"?"active":"")+'">Finance</button></div>'+
     '<div id="opsBody"><div class="ops-card">Loading protected records…</div></div>');
+  bindInvitationAcceptance();
+  const inviteForm=document.getElementById("academyInviteForm");
+  if(inviteForm)inviteForm.onsubmit=async e=>{
+    e.preventDefault();
+    const button=inviteForm.querySelector("button[type=submit]");
+    const email=inviteForm.elements.email.value.trim().toLowerCase();
+    const role=inviteForm.elements.role.value;
+    button.disabled=true;button.textContent="Generating…";
+    const {data,error}=await db.rpc("issue_academy_invitation",{p_academy_id:activeAcademy,p_email:email,p_role:role,p_expires_in_hours:168});
+    button.disabled=false;button.textContent="Generate invitation token";
+    const result=document.getElementById("academyInviteResult");
+    result.replaceChildren();
+    if(error){result.textContent=error.message;return;}
+    const row=Array.isArray(data)?data[0]:data;
+    if(!row?.invitation_token){result.textContent="The invitation was created but no token was returned. Contact the system administrator before retrying.";return;}
+    const label=document.createElement("p");label.textContent="Token for "+email+" · expires "+new Date(row.expires_at).toLocaleString()+". Share this token privately with that person only:";result.append(label);
+    const tokenBox=document.createElement("textarea");tokenBox.readOnly=true;tokenBox.rows=3;tokenBox.value=row.invitation_token;tokenBox.style.width="100%";tokenBox.style.margin="6px 0";result.append(tokenBox);
+    const copy=document.createElement("button");copy.type="button";copy.className="chip";copy.textContent="Copy token";copy.onclick=async()=>{try{await navigator.clipboard.writeText(tokenBox.value);copy.textContent="Copied";}catch{tokenBox.focus();tokenBox.select();copy.textContent="Select and copy the token";}};result.append(copy);
+    inviteForm.reset();
+  };
   document.getElementById("opsLogout").onclick=async()=>{await db.auth.signOut();session=null;signInView("You have signed out.");};
   const academy=document.getElementById("opsAcademy");if(academy)academy.onchange=async()=>{activeAcademy=academy.value;await renderOperations();};
   document.querySelectorAll("[data-opstab]").forEach(b=>b.onclick=async()=>{opsTab=b.dataset.opstab;await renderOperations();});
