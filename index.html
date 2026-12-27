@@ -64,7 +64,6 @@ const summary=document.getElementById("attendanceSummary"),rows=document.getElem
 const update=()=>{const counts={Present:0,Absent:0,Late:0};demoAttendance.forEach(p=>counts[p.status]++);summary.textContent=counts.Present+" present · "+counts.Absent+" absent · "+counts.Late+" late";};update();
 rows.addEventListener("click",e=>{const b=e.target.closest("[data-attendance]");if(!b)return;const p=demoAttendance[+b.dataset.attendance],states=["Present","Absent","Late"];p.status=states[(states.indexOf(p.status)+1)%states.length];b.textContent=p.status;update();});
 }
-}
 if(page==="safeguards"){
 const root=document.getElementById("guardianConsentDemo");if(!root)return;
 const labels={participation:"Player participation",media:"Photo and video use"};let pending=null;
@@ -74,6 +73,7 @@ root.addEventListener("click",e=>{
  if(e.target.id==="cancelConsentDemo"){pending=null;document.getElementById("consentReview").hidden=true;return;}
  if(e.target.id==="confirmConsentDemo"&&pending){document.getElementById("consent-status-"+pending.purpose).textContent=pending.choice==="granted"?"Demo choice: Granted · not saved":"Demo choice: Declined · not saved";const receipt=document.getElementById("consentReceipt");receipt.textContent="Demo receipt only — "+labels[pending.purpose]+": "+(pending.choice==="granted"?"Granted":"Declined")+". No server request was made and no consent record was created.";receipt.hidden=false;document.getElementById("consentReview").hidden=true;pending=null;}
 });
+}
 }
 function setPage(p){currentPage=p;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));const list=document.getElementById('listPane'),main=document.getElementById('mainPane');if(p==='chats'){if(window.innerWidth<=850){list.classList.add('show');main.classList.add('hide')}else{list.classList.remove('show');main.classList.remove('hide')}renderChat()}else{list.classList.remove('show');main.classList.remove('hide');document.getElementById('mainContent').innerHTML=pageContent(p);setupPageInteractions(p)}}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));renderList()}));document.getElementById('search').addEventListener('input',renderList);renderList();renderChat();
