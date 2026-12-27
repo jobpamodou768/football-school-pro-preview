@@ -145,7 +145,7 @@ async function renderOperations(){
   const user=session.user;
   shell('<div class="ops-header"><div><h2>Secure operations</h2><div class="ops-muted">'+esc(user.email)+' · '+esc(roles().join(", "))+'</div></div><button class="chip" id="opsLogout">Sign out</button></div>'+
     academyPicker()+
-    (has("owner")?'<div class="ops-card"><h3>Issue a staff invitation</h3><p class="ops-muted">Owner-only. This creates a one-time academy token; it does not send an email. First invite the person to create a verified Supabase account from Authentication → Users, then share the token privately with the matching email address.</p><form id="academyInviteForm"><div class="ops-grid"><div class="ops-field"><label for="academyInviteEmail">Staff email address</label><input id="academyInviteEmail" name="email" type="email" maxlength="254" required></div><div class="ops-field"><label for="academyInviteRole">Academy role</label><select id="academyInviteRole" name="role"><option value="safeguarding">Safeguarding Officer</option><option value="finance">Finance Preparer</option></select></div></div><button class="primary" type="submit">Generate invitation token</button></form><div id="academyInviteResult" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>':'')+
+    (has("owner")?'<div class="ops-card"><h3>Issue a staff invitation</h3><p class="ops-muted">Owner-only. Creates a secure, single-use invitation and opens your phone's share menu. Choose WhatsApp, SMS or another available app. The recipient must sign in with the invited email and accept before access is granted.</p><form id="academyInviteForm"><div class="ops-grid"><div class="ops-field"><label for="academyInviteEmail">Staff email address</label><input id="academyInviteEmail" name="email" type="email" maxlength="254" required></div><div class="ops-field"><label for="academyInviteRole">Academy role</label><select id="academyInviteRole" name="role"><option value="safeguarding">Safeguarding Officer</option><option value="finance">Finance Preparer</option></select></div></div><button class="primary" type="submit">Generate &amp; share invitation</button></form><div id="academyInviteResult" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>':'')+
     invitationAcceptanceCard()+
     '<div class="ops-notice" id="opsNotice" hidden></div>'+
     '<div class="ops-tabs"><button data-opstab="safeguarding" class="'+(opsTab==="safeguarding"?"active":"")+'">Safeguarding cases</button><button data-opstab="finance" class="'+(opsTab==="finance"?"active":"")+'">Finance</button></div>'+
@@ -157,17 +157,26 @@ async function renderOperations(){
     const button=inviteForm.querySelector("button[type=submit]");
     const email=inviteForm.elements.email.value.trim().toLowerCase();
     const role=inviteForm.elements.role.value;
-    button.disabled=true;button.textContent="Generating…";
+    const roleLabel=role==="finance"?"Finance Preparer":"Safeguarding Officer";
+    const result=document.getElementById("academyInviteResult");result.replaceChildren();
+    button.disabled=true;button.textContent="Creating secure invitation…";
     const {data,error}=await db.rpc("issue_academy_invitation",{p_academy_id:activeAcademy,p_email:email,p_role:role,p_expires_in_hours:168});
-    button.disabled=false;button.textContent="Generate invitation token";
-    const result=document.getElementById("academyInviteResult");
-    result.replaceChildren();
-    if(error){result.textContent=error.message;return;}
-    const row=Array.isArray(data)?data[0]:data;
-    if(!row?.invitation_token){result.textContent="The invitation was created but no token was returned. Contact the system administrator before retrying.";return;}
-    const label=document.createElement("p");label.textContent="Token for "+email+" · expires "+new Date(row.expires_at).toLocaleString()+". Share this token privately with that person only:";result.append(label);
-    const tokenBox=document.createElement("textarea");tokenBox.readOnly=true;tokenBox.rows=3;tokenBox.value=row.invitation_token;tokenBox.style.width="100%";tokenBox.style.margin="6px 0";result.append(tokenBox);
-    const copy=document.createElement("button");copy.type="button";copy.className="chip";copy.textContent="Copy token";copy.onclick=async()=>{try{await navigator.clipboard.writeText(tokenBox.value);copy.textContent="Copied";}catch{tokenBox.focus();tokenBox.select();copy.textContent="Select and copy the token";}};result.append(copy);
+    button.disabled=false;button.textContent="Generate & share invitation";
+    if(error){result.textContent=error.message||"The invitation could not be created.";return;}
+    const invitation=Array.isArray(data)?data[0]:data;
+    if(!invitation?.invitation_token||!invitation?.expires_at){result.textContent="The invitation service did not return a complete invitation. Please check the invitation list before trying again.";return;}
+    const shareText="You are invited to join Football School Pro as "+roleLabel+".\n\nInvited email: "+email+"\n\nOpen the academy app: https://jobpamodou768.github.io/football-school-pro-preview/\n\nSign in with the invited email, then open “Accept an academy invitation” and enter this one-time code:\n"+invitation.invitation_token+"\n\nExpires: "+new Date(invitation.expires_at).toLocaleString()+". This code is single-use and must not be forwarded.";
+    const receipt=document.createElement("div");receipt.className="ops-notice";
+    receipt.textContent="Invitation created for "+email+" · "+roleLabel+" · expires "+new Date(invitation.expires_at).toLocaleString()+". Choose WhatsApp, SMS or another app in the share menu. The recipient must accept before access is granted.";result.append(receipt);
+    const copy=document.createElement("button");copy.type="button";copy.className="chip";copy.textContent="Copy invitation message";
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(shareText);copy.textContent="Copied invitation message";}catch{const area=document.createElement("textarea");area.value=shareText;area.readOnly=true;area.style.width="100%";result.append(area);area.focus();area.select();copy.textContent="Select and copy the message";}};
+    result.append(copy);
+    if(navigator.share){
+      try{await navigator.share({title:"Football School Pro invitation",text:shareText});}
+      catch(shareError){if(shareError?.name!=="AbortError"){const note=document.createElement("p");note.textContent="The share menu could not open. Use Copy invitation message instead.";result.append(note);}}
+    }else{
+      const note=document.createElement("p");note.textContent="Your browser does not support the share menu. Tap Copy invitation message, then paste it into WhatsApp or SMS.";result.append(note);
+    }
     inviteForm.reset();
   };
   document.getElementById("opsLogout").onclick=async()=>{await db.auth.signOut();session=null;signInView("You have signed out.");};
