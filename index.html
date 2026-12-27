@@ -72,7 +72,7 @@ root.addEventListener("click",e=>{
  if(choice){pending={purpose:choice.dataset.consentPurpose,choice:choice.dataset.consentChoice};document.getElementById("consentReviewText").textContent=labels[pending.purpose]+": "+(pending.choice==="granted"?"You chose to grant permission.":"You chose to decline permission.")+" This is only a demonstration and will not be submitted.";document.getElementById("consentReview").hidden=false;document.getElementById("consentReceipt").hidden=true;return;}
  if(e.target.id==="cancelConsentDemo"){pending=null;document.getElementById("consentReview").hidden=true;return;}
  if(e.target.id==="confirmConsentDemo"&&pending){document.getElementById("consent-status-"+pending.purpose).textContent=pending.choice==="granted"?"Demo choice: Granted · not saved":"Demo choice: Declined · not saved";const receipt=document.getElementById("consentReceipt");receipt.textContent="Demo receipt only — "+labels[pending.purpose]+": "+(pending.choice==="granted"?"Granted":"Declined")+". No server request was made and no consent record was created.";receipt.hidden=false;document.getElementById("consentReview").hidden=true;pending=null;}
-});
+},true);
 }
 }
 function setPage(p){
