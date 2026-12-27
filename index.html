@@ -139,9 +139,17 @@ async function refreshInvitationInbox(){
   if(error){target.innerHTML='<p class="ops-danger">Invitation status could not be loaded: '+esc(error.message)+'</p>';return;}
   const rows=data||[];
   const labels={pending:"Awaiting invitee response",accepted:"Accepted · owner approval needed",declined:"Declined by invitee",approved:"Approved · access active",rejected:"Rejected by owner",revoked:"Revoked",expired:"Expired"};
-  target.innerHTML='<div class="ops-header"><div><h3>Invitation decisions</h3><p class="ops-muted">Invitee responses and owner decisions. Automatically refreshes every 30 seconds.</p></div><button type="button" class="chip" id="refreshInvitationInbox">Refresh</button></div>'+
-    (rows.length?rows.map(i=>'<div class="ops-record"><b>'+esc(i.email)+'</b><p>'+esc(i.invited_role)+' · '+esc(labels[i.status]||i.status)+'</p><div class="ops-muted">Issued: '+esc(new Date(i.created_at).toLocaleString())+(i.accepted_at?' · Accepted: '+esc(new Date(i.accepted_at).toLocaleString()):'')+(i.declined_at?' · Declined: '+esc(new Date(i.declined_at).toLocaleString()):'')+'</div>'+(i.review_note?'<p>Owner note: '+esc(i.review_note)+'</p>':'')+(i.status==="accepted"?'<div class="ops-actions"><button type="button" class="primary" data-review-invitation="'+esc(i.id)+'" data-decision="approve">Approve & activate</button><button type="button" data-review-invitation="'+esc(i.id)+'" data-decision="reject">Reject</button></div>':'')+'</div>').join(''):'<p class="ops-muted">No invitations have been issued for this academy yet.</p>');
+  target.innerHTML='<div class="ops-header"><div><h3>Invitation decisions</h3><p class="ops-muted">Invitee responses and owner decisions. Revoke unused pending codes here. Issuing a replacement automatically invalidates older pending codes for that email. Automatically refreshes every 30 seconds.</p></div><button type="button" class="chip" id="refreshInvitationInbox">Refresh</button></div>'+
+    (rows.length?rows.map(i=>'<div class="ops-record"><b>'+esc(i.email)+'</b><p>'+esc(i.invited_role)+' · '+esc(labels[i.status]||i.status)+'</p><div class="ops-muted">Issued: '+esc(new Date(i.created_at).toLocaleString())+(i.accepted_at?' · Accepted: '+esc(new Date(i.accepted_at).toLocaleString()):'')+(i.declined_at?' · Declined: '+esc(new Date(i.declined_at).toLocaleString()):'')+'</div>'+(i.review_note?'<p>Owner note: '+esc(i.review_note)+'</p>':'')+(i.status==="accepted"?'<div class="ops-actions"><button type="button" class="primary" data-review-invitation="'+esc(i.id)+'" data-decision="approve">Approve & activate</button><button type="button" data-review-invitation="'+esc(i.id)+'" data-decision="reject">Reject</button></div>':i.status==="pending"?'<div class="ops-actions"><button type="button" data-revoke-invitation="'+esc(i.id)+'">Revoke invitation</button></div>':'')+'</div>').join(''):'<p class="ops-muted">No invitations have been issued for this academy yet.</p>');
   document.getElementById("refreshInvitationInbox").onclick=refreshInvitationInbox;
+  target.querySelectorAll("[data-revoke-invitation]").forEach(button=>button.onclick=async()=>{
+    if(!window.confirm("Revoke this pending invitation? Its private code will stop working."))return;
+    button.disabled=true;
+    const {error}=await db.rpc("revoke_academy_invitation",{p_invitation_id:button.dataset.revokeInvitation});
+    if(error){button.disabled=false;note(error.message,true);return;}
+    await refreshInvitationInbox();
+    note("Invitation revoked. To invite this person again, issue a replacement invitation and share its new code.");
+  });
   target.querySelectorAll("[data-review-invitation]").forEach(button=>button.onclick=async()=>{
     const decision=button.dataset.decision;
     const noteText=decision==="reject"?window.prompt("Optional reason for rejecting this invitation:"):"";
