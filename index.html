@@ -67,12 +67,24 @@ rows.addEventListener("click",e=>{const b=e.target.closest("[data-attendance]");
 if(page==="safeguards"){
 const root=document.getElementById("guardianConsentDemo");if(!root)return;
 const labels={participation:"Player participation",media:"Photo and video use"};let pending=null;
-root.addEventListener("click",e=>{
- const choice=e.target.closest("[data-consent-choice]");
- if(choice){pending={purpose:choice.dataset.consentPurpose,choice:choice.dataset.consentChoice};document.getElementById("consentReviewText").textContent=labels[pending.purpose]+": "+(pending.choice==="granted"?"You chose to grant permission.":"You chose to decline permission.")+" This is only a demonstration and will not be submitted.";document.getElementById("consentReview").hidden=false;document.getElementById("consentReceipt").hidden=true;return;}
- if(e.target.id==="cancelConsentDemo"){pending=null;document.getElementById("consentReview").hidden=true;return;}
- if(e.target.id==="confirmConsentDemo"&&pending){document.getElementById("consent-status-"+pending.purpose).textContent=pending.choice==="granted"?"Demo choice: Granted · not saved":"Demo choice: Declined · not saved";const receipt=document.getElementById("consentReceipt");receipt.textContent="Demo receipt only — "+labels[pending.purpose]+": "+(pending.choice==="granted"?"Granted":"Declined")+". No server request was made and no consent record was created.";receipt.hidden=false;document.getElementById("consentReview").hidden=true;pending=null;}
-},true);
+const review=document.getElementById("consentReview"),reviewText=document.getElementById("consentReviewText"),receipt=document.getElementById("consentReceipt");
+root.querySelectorAll("[data-consent-choice]").forEach(button=>{
+ button.onclick=()=>{
+  pending={purpose:button.dataset.consentPurpose,choice:button.dataset.consentChoice};
+  reviewText.textContent=labels[pending.purpose]+": "+(pending.choice==="granted"?"You chose to grant permission.":"You chose to decline permission.")+" This is only a demonstration and will not be submitted.";
+  review.hidden=false;receipt.hidden=true;
+  button.textContent=pending.choice==="granted"?"Grant · selected":"Decline · selected";
+  root.querySelectorAll('[data-consent-purpose="'+pending.purpose+'"]').forEach(other=>{if(other!==button)other.textContent=other.dataset.consentChoice==="granted"?"Grant":"Decline";});
+  review.scrollIntoView({behavior:"smooth",block:"nearest"});
+ };
+});
+document.getElementById("cancelConsentDemo").onclick=()=>{pending=null;review.hidden=true;};
+document.getElementById("confirmConsentDemo").onclick=()=>{
+ if(!pending)return;
+ document.getElementById("consent-status-"+pending.purpose).textContent=pending.choice==="granted"?"Demo choice: Granted · not saved":"Demo choice: Declined · not saved";
+ receipt.textContent="Demo receipt only — "+labels[pending.purpose]+": "+(pending.choice==="granted"?"Granted":"Declined")+". No server request was made and no consent record was created.";
+ receipt.hidden=false;review.hidden=true;receipt.scrollIntoView({behavior:"smooth",block:"nearest"});pending=null;
+};
 }
 }
 function setPage(p){
