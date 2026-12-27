@@ -75,8 +75,24 @@ root.addEventListener("click",e=>{
 });
 }
 }
-function setPage(p){currentPage=p;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));const list=document.getElementById('listPane'),main=document.getElementById('mainPane');if(p==='chats'){if(window.innerWidth<=850){list.classList.add('show');main.classList.add('hide')}else{list.classList.remove('show');main.classList.remove('hide')}renderChat()}else{list.classList.remove('show');main.classList.remove('hide');document.getElementById('mainContent').innerHTML=pageContent(p);setupPageInteractions(p)}}
-document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));renderList()}));document.getElementById('search').addEventListener('input',renderList);renderList();renderChat();
+function setPage(p){
+currentPage=p;
+document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));
+const list=document.getElementById('listPane'),main=document.getElementById('mainPane'),banner=document.querySelector('.demo-banner');
+list.style.display='';
+main.style.display='';
+if(banner)banner.textContent='DEMO PREVIEW · All names and conversations are fictional';
+main.classList.remove('hide');
+list.classList.remove('show');
+if(p==='chats'){
+ if(window.innerWidth<=850){list.classList.add('show');main.classList.add('hide')}
+ renderChat();
+}else{
+ document.getElementById('mainContent').innerHTML=pageContent(p);
+ setupPageInteractions(p);
+}
+}
+document.querySelectorAll('[data-page]').forEach(b=>{b.onclick=()=>setPage(b.dataset.page)});document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));renderList()}));document.getElementById('search').addEventListener('input',renderList);renderList();renderChat();
 </script>
 
 <script type="module">
