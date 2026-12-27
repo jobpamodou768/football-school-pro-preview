@@ -107,7 +107,9 @@ async function refreshSession(){
   await loadMemberships();
 }
 function invitationAcceptanceCard(){
-  if(has("owner"))return "";
+  // Active academy members have already completed the invitation flow.
+  // Keep the one-time response form only for signed-in users with no active membership.
+  if(has("owner")||memberships.length>0)return "";
   return '<div class="ops-card"><h3>Respond to an academy invitation</h3><p class="ops-muted">Enter the private one-time code from the academy owner. Your verified sign-in email must match the invited email. Acceptance notifies the owner but does not activate membership until approval.</p><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation code</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><div class="ops-actions"><button class="primary" type="submit" data-invitation-decision="accept">Accept invitation</button><button type="button" data-invitation-decision="decline">Decline invitation</button></div></form><div id="inviteeResponseNotice" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>';
 }
 function bindInvitationAcceptance(){
