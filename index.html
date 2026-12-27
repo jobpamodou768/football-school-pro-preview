@@ -76,7 +76,7 @@ const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2.12
 const db = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
-let session = null, activeAcademy = "", memberships = [], opsTab = "safeguarding";
+let session = null, activeAcademy = "", memberships = [], opsTab = "safeguarding", invitationRefreshTimer = null;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const host = document.getElementById("mainContent");
 function note(message, error=false) {
@@ -107,27 +107,62 @@ async function refreshSession(){
   await loadMemberships();
 }
 function invitationAcceptanceCard(){
-  return '<div class="ops-card"><h3>Accept an academy invitation</h3><p class="ops-muted">Enter the one-time invitation token supplied privately by your academy owner. The signed-in email must match the invited email address.</p><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation token</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><button class="primary" type="submit">Accept invitation</button></form></div>';
+  if(has("owner"))return "";
+  return '<div class="ops-card"><h3>Respond to an academy invitation</h3><p class="ops-muted">Enter the private one-time code from the academy owner. Your verified sign-in email must match the invited email. Acceptance notifies the owner but does not activate membership until approval.</p><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation code</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><div class="ops-actions"><button class="primary" type="submit" data-invitation-decision="accept">Accept invitation</button><button type="button" data-invitation-decision="decline">Decline invitation</button></div></form><div id="inviteeResponseNotice" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>';
 }
 function bindInvitationAcceptance(){
   const form=document.getElementById("academyAcceptForm");
   if(!form)return;
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    const button=form.querySelector("button[type=submit]");
+  const respond=async decision=>{
     const token=form.elements.token.value.trim();
-    button.disabled=true;button.textContent="Checking invitation…";
-    const {error}=await db.rpc("accept_academy_invitation",{p_token:token});
-    if(error){button.disabled=false;button.textContent="Accept invitation";note(error.message,true);return;}
+    if(!token){note("Enter the one-time invitation code first.",true);return;}
+    const buttons=form.querySelectorAll("button[data-invitation-decision]");
+    buttons.forEach(b=>b.disabled=true);
+    const chosen=form.querySelector('[data-invitation-decision="'+decision+'"]');
+    chosen.textContent=decision==="accept"?"Sending acceptance…":"Sending decline…";
+    const {error}=await db.rpc(decision==="accept"?"accept_academy_invitation":"decline_academy_invitation",{p_token:token});
+    buttons.forEach(b=>{b.disabled=false;b.textContent=b.dataset.invitationDecision==="accept"?"Accept invitation":"Decline invitation";});
+    const notice=document.getElementById("inviteeResponseNotice");
+    if(error){if(notice)notice.textContent=error.message||"Your response could not be sent.";return;}
     form.reset();
-    await loadMemberships();
+    if(notice)notice.textContent=decision==="accept"?"Your acceptance has been sent to the academy owner. Membership remains inactive until approval.":"You declined the invitation. The academy owner has been notified.";
   };
+  form.onsubmit=e=>{e.preventDefault();respond("accept");};
+  form.querySelector('[data-invitation-decision="decline"]').onclick=()=>respond("decline");
+}
+async function refreshInvitationInbox(){
+  const target=document.getElementById("invitationInbox");
+  if(!target||!has("owner"))return;
+  const {data,error}=await db.from("academy_invitations")
+    .select("id,email,invited_role,status,expires_at,accepted_at,declined_at,reviewed_at,review_note,created_at")
+    .eq("academy_id",activeAcademy).order("created_at",{ascending:false}).limit(25);
+  if(error){target.innerHTML='<p class="ops-danger">Invitation status could not be loaded: '+esc(error.message)+'</p>';return;}
+  const rows=data||[];
+  const labels={pending:"Awaiting invitee response",accepted:"Accepted · owner approval needed",declined:"Declined by invitee",approved:"Approved · access active",rejected:"Rejected by owner",revoked:"Revoked",expired:"Expired"};
+  target.innerHTML='<div class="ops-header"><div><h3>Invitation decisions</h3><p class="ops-muted">Invitee responses and owner decisions. Automatically refreshes every 30 seconds.</p></div><button type="button" class="chip" id="refreshInvitationInbox">Refresh</button></div>'+
+    (rows.length?rows.map(i=>'<div class="ops-record"><b>'+esc(i.email)+'</b><p>'+esc(i.invited_role)+' · '+esc(labels[i.status]||i.status)+'</p><div class="ops-muted">Issued: '+esc(new Date(i.created_at).toLocaleString())+(i.accepted_at?' · Accepted: '+esc(new Date(i.accepted_at).toLocaleString()):'')+(i.declined_at?' · Declined: '+esc(new Date(i.declined_at).toLocaleString()):'')+'</div>'+(i.review_note?'<p>Owner note: '+esc(i.review_note)+'</p>':'')+(i.status==="accepted"?'<div class="ops-actions"><button type="button" class="primary" data-review-invitation="'+esc(i.id)+'" data-decision="approve">Approve & activate</button><button type="button" data-review-invitation="'+esc(i.id)+'" data-decision="reject">Reject</button></div>':'')+'</div>').join(''):'<p class="ops-muted">No invitations have been issued for this academy yet.</p>');
+  document.getElementById("refreshInvitationInbox").onclick=refreshInvitationInbox;
+  target.querySelectorAll("[data-review-invitation]").forEach(button=>button.onclick=async()=>{
+    const decision=button.dataset.decision;
+    const noteText=decision==="reject"?window.prompt("Optional reason for rejecting this invitation:"):"";
+    if(noteText===null)return;
+    button.disabled=true;
+    const {error}=await db.rpc("review_academy_invitation",{p_invitation_id:button.dataset.reviewInvitation,p_decision:decision,p_note:noteText});
+    if(error){button.disabled=false;note(error.message,true);return;}
+    await refreshInvitationInbox();
+    note(decision==="approve"?"Invitation approved. Staff membership is now active.":"Invitation rejected. No membership was activated.");
+  });
 }
 async function loadMemberships(){
   const {data,error}=await db.from("academy_memberships").select("academy_id,role,status").eq("user_id",session.user.id).eq("status","active");
   if(error){shell('<div class="ops-card"><h2>Access check unavailable</h2><p class="ops-danger">'+esc(error.message)+'</p><button class="primary" id="opsLogout">Sign out</button></div>');document.getElementById("opsLogout").onclick=()=>db.auth.signOut();return;}
   memberships=data||[];
-  if(!memberships.length){shell('<div class="ops-card"><h2>Complete your academy access</h2><p class="ops-muted">Your account is signed in, but it has no active academy membership yet. Enter the one-time token supplied by your academy owner after your account email has been verified.</p><div class="ops-notice" id="opsNotice" hidden></div><form id="academyAcceptForm"><div class="ops-field"><label for="academyInviteToken">Invitation token</label><input id="academyInviteToken" name="token" autocomplete="off" minlength="64" maxlength="64" required></div><button class="primary" type="submit">Accept invitation</button></form><button class="chip" id="opsLogout" style="margin-top:12px">Sign out</button></div>');document.getElementById("opsLogout").onclick=()=>db.auth.signOut();bindInvitationAcceptance();return;}
+  if(!memberships.length){
+    shell('<div class="ops-card"><h2>Complete your academy access</h2><p class="ops-muted">Your account is signed in but has no active academy membership. If you received an invitation, enter its private code below and accept or decline it. Acceptance still requires owner approval.</p></div>'+invitationAcceptanceCard()+'<button class="chip" id="opsLogout" style="margin:12px 0">Sign out</button>');
+    document.getElementById("opsLogout").onclick=()=>db.auth.signOut();
+    bindInvitationAcceptance();
+    return;
+  }
   const academyIds=[...new Set(memberships.map(m=>m.academy_id))];
   const {data:academyRows}=await db.from("academies").select("id,name").in("id",academyIds);
   const academyNames=new Map((academyRows||[]).map(a=>[a.id,a.name]));
@@ -145,12 +180,16 @@ async function renderOperations(){
   const user=session.user;
   shell('<div class="ops-header"><div><h2>Secure operations</h2><div class="ops-muted">'+esc(user.email)+' · '+esc(roles().join(", "))+'</div></div><button class="chip" id="opsLogout">Sign out</button></div>'+
     academyPicker()+
-    (has("owner")?'<div class="ops-card"><h3>Issue a staff invitation</h3><p class="ops-muted">Owner-only. Creates a secure, single-use invitation and opens your phone share menu. Choose WhatsApp, SMS or another available app. The recipient must sign in with the invited email and accept before access is granted.</p><form id="academyInviteForm"><div class="ops-grid"><div class="ops-field"><label for="academyInviteEmail">Staff email address</label><input id="academyInviteEmail" name="email" type="email" maxlength="254" required></div><div class="ops-field"><label for="academyInviteRole">Academy role</label><select id="academyInviteRole" name="role"><option value="safeguarding">Safeguarding Officer</option><option value="finance">Finance Preparer</option></select></div></div><button class="primary" type="submit">Generate &amp; share invitation</button></form><div id="academyInviteResult" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>':'')+
+    (has("owner")?'<div class="ops-card"><h3>Issue a staff invitation</h3><p class="ops-muted">Owner-only. Creates a secure, single-use invitation and opens your phone share menu. Choose WhatsApp, SMS or another available app. The recipient must accept or decline. Acceptance is sent to you for owner approval before access is granted.</p><form id="academyInviteForm"><div class="ops-grid"><div class="ops-field"><label for="academyInviteEmail">Staff email address</label><input id="academyInviteEmail" name="email" type="email" maxlength="254" required></div><div class="ops-field"><label for="academyInviteRole">Academy role</label><select id="academyInviteRole" name="role"><option value="safeguarding">Safeguarding Officer</option><option value="finance">Finance Preparer</option></select></div></div><button class="primary" type="submit">Generate &amp; share invitation</button></form><div id="academyInviteResult" class="ops-muted" style="margin-top:10px" aria-live="polite"></div></div>':'')+
     invitationAcceptanceCard()+
+    (has("owner")?'<div class="ops-card" id="invitationInbox"><p class="ops-muted">Loading invitation decisions…</p></div>':'')+
     '<div class="ops-notice" id="opsNotice" hidden></div>'+
     '<div class="ops-tabs"><button data-opstab="safeguarding" class="'+(opsTab==="safeguarding"?"active":"")+'">Safeguarding cases</button><button data-opstab="finance" class="'+(opsTab==="finance"?"active":"")+'">Finance</button></div>'+
     '<div id="opsBody"><div class="ops-card">Loading protected records…</div></div>');
   bindInvitationAcceptance();
+  await refreshInvitationInbox();
+  if(invitationRefreshTimer)clearInterval(invitationRefreshTimer);
+  invitationRefreshTimer=has("owner")?setInterval(()=>refreshInvitationInbox(),30000):null;
   const inviteForm=document.getElementById("academyInviteForm");
   if(inviteForm)inviteForm.onsubmit=async e=>{
     e.preventDefault();
@@ -171,6 +210,7 @@ async function renderOperations(){
     const copy=document.createElement("button");copy.type="button";copy.className="chip";copy.textContent="Copy invitation message";
     copy.onclick=async()=>{try{await navigator.clipboard.writeText(shareText);copy.textContent="Copied invitation message";}catch{const area=document.createElement("textarea");area.value=shareText;area.readOnly=true;area.style.width="100%";result.append(area);area.focus();area.select();copy.textContent="Select and copy the message";}};
     result.append(copy);
+    await refreshInvitationInbox();
     if(navigator.share){
       try{await navigator.share({title:"Football School Pro invitation",text:shareText});}
       catch(shareError){if(shareError?.name!=="AbortError"){const note=document.createElement("p");note.textContent="The share menu could not open. Use Copy invitation message instead.";result.append(note);}}
